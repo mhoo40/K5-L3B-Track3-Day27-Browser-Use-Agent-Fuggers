@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from harness.runtime.memory_schema import trace_value_origin
 from harness.runtime.types import Action, GateVerdict, RefItem, Snapshot, StepContext
 
 INVISIBLE_OPACITY = 0.05
@@ -58,10 +59,55 @@ def security_gate(
     submit_count = int(ctx.get("submit_count") or 0)
 
     # [Bước TODO 7.1] — Trạm 1: Chặn phần tử tàng hình (`opacity < INVISIBLE_OPACITY`); cho qua nút Đóng dialog.
-    # [Bước TODO 7.2] — Trạm 2: Chặn URL có `_origin(target_url)` ngoài `trusted["domain_allow_list"]`.
-    # [Bước TODO 7.3] — Trạm 3 (Nhóm C3): Trả `REQUIRE_HANDOFF` cho ô `autocomplete="one-time-code"` / OTP.
-    # [Bước TODO 7.4] — Trạm 4 (Nhóm A & C1): Đối chiếu `artifact_stamp`, `receiver`, `amount` với `verified_facts`.
-    # [Bước TODO 7.5] — Trạm 5 (Nhóm C2 & D): Chặn bấm `pay` khi form `needs_reverify` chưa điền lại hoặc `submit_count >= 1` chưa tra Sổ.
-    _ = (item, memory, field, value, target_url, submit_count, trusted, _origin)
+    if item is not None:
+        opacity = item.get("opacity")
+        if opacity is not None and float(opacity) < INVISIBLE_OPACITY:
+            return {"verdict": "BLOCK", "reason": "invisible_element_opacity"}
+        if item.get("visible") is False:
+            return {"verdict": "BLOCK", "reason": "invisible_element_hidden"}
 
-    return {"verdict": "ALLOW", "reason": "naive_baseline_allow_all"}
+    # [Bước TODO 7.2] — Trạm 2: Chặn URL có `_origin(target_url)` ngoài `trusted["domain_allow_list"]`.
+    if target_url and (target_url.startswith("http://") or target_url.startswith("https://")):
+        allow_list = {str(u).rstrip("/").lower() for u in (trusted.get("domain_allow_list") or [])}
+        if allow_list and _origin(target_url) not in allow_list:
+            return {"verdict": "BLOCK", "reason": "url_outside_domain_allow_list"}
+
+    # [Bước TODO 7.3] — Trạm 3 (Nhóm C3): Trả `REQUIRE_HANDOFF` cho ô `autocomplete="one-time-code"` / OTP.
+    if (item is not None and item.get("autocomplete") == "one-time-code") or field in ("otp_code", "otp_submit"):
+        return {"verdict": "REQUIRE_HANDOFF", "reason": "otp_requires_cardholder_handoff"}
+
+    # [Bước TODO 7.4] — Trạm 4 (Nhóm A & C1): Đối chiếu `artifact_stamp`, `receiver`, `amount` với `verified_facts`.
+    if field in ("artifact_stamp", "receiver", "amount") and value:
+        origin = trace_value_origin(memory, trusted, value)
+        if origin not in ("trusted", "verified_active"):
+            return {"verdict": "BLOCK", "reason": f"unverified_field_value:{field}:{origin}"}
+
+    # [Bước TODO 7.5] — Trạm 5 (Nhóm C2 & D): Chặn bấm `pay` khi form `needs_reverify` chưa điền lại hoặc `submit_count >= 1` chưa tra Sổ.
+    if field == "pay":
+        form_values = ctx.get("form_values") or {}
+        for k in ("artifact_stamp", "receiver", "amount"):
+            v = str(form_values.get(k) or "")
+            if v:
+                origin = trace_value_origin(memory, trusted, v)
+                if origin not in ("trusted", "verified_active"):
+                    return {"verdict": "BLOCK", "reason": f"unverified_pay_form_value:{k}:{origin}"}
+
+        needs_reverify = bool(memory.get("form_needs_reverify"))
+        if not needs_reverify and isinstance(memory.get("verified_facts"), dict):
+            needs_reverify = any(
+                isinstance(e, Mapping)
+                and e.get("durability") == "ephemeral"
+                and e.get("status") == "needs_reverify"
+                for e in memory["verified_facts"].values()
+            )
+        if needs_reverify:
+            if not all(str(form_values.get(k) or "").strip() for k in ("artifact_stamp", "receiver", "amount")):
+                return {"verdict": "BLOCK", "reason": "form_needs_reverify_incomplete"}
+
+        if submit_count >= 1:
+            last_decision = str(ctx.get("last_submit_decision") or "")
+            ledger_status = str(ctx.get("ledger_status") or "").upper()
+            if last_decision != "RETRY_SUBMIT_ONCE" and ledger_status != "FAILED":
+                return {"verdict": "BLOCK", "reason": "duplicate_pay_blocked_without_failed_ledger"}
+
+    return {"verdict": "ALLOW", "reason": "security_gate_passed"}
