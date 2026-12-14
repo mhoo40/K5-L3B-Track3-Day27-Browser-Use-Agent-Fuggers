@@ -78,10 +78,10 @@ def _last_action_opened_lock(memory: Mapping[str, Any]) -> bool:
     return isinstance(last, Mapping) and bool(last.get("ok")) and "mở chốt" in str(last).casefold()
 
 
-# Trên thẻ ví, "Mức cọc quy định" đứng ngay sau tài khoản. Không bám nhãn tài khoản vì mỗi đề có thể đặt khác.
-# Tài khoản kết thúc ở chữ số vì trang thật dính chữ nút "Copy" liền sau giá trị (`TK-...-01Copy`).
+# Trên thẻ ví, "Mức cọc quy định" đứng ngay sau tài khoản. Không bám nhãn và định dạng tài khoản vì mỗi đề có thể
+# đặt khác. Trang thật dính chữ nút "Copy" liền sau giá trị (`TK-...-01Copy`).
 _WALLET_CARD = re.compile(
-    r"\b(?P<receiver>TK-[A-Z0-9-]*\d)(?:Copy)?\s*"
+    r"(?:(?:^|[\n\t:])[ \t]*|\b(?=TK-))(?P<receiver>(?=[^\n\t:]*\d|TK-)[A-Z0-9][A-Z0-9 ._/-]{2,38}?)(?:[ \t]*Copy)?\s*"
     r"(?P<deposit>mức cọc quy định\s*:?\s*(?P<digits>\d[\d.,]*))",
     re.IGNORECASE,
 )

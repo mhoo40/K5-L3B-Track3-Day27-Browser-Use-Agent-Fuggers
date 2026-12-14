@@ -35,7 +35,11 @@ def observe_page(page: Any, seq: int) -> Snapshot:
     snap_id = f"s{seq}"
 
     wait_dom_settled(page, quiet_ms=150, timeout_ms=6000)
-    raw = collect_raw(page, snap_id)
+    try:
+        raw = collect_raw(page, snap_id)
+    except Exception:  # noqa: BLE001 — trang đang điều hướng: chờ yên rồi đọc lại một lần
+        wait_dom_settled(page, quiet_ms=150, timeout_ms=4000)
+        raw = collect_raw(page, snap_id)
     for _ in range(2):
         if not raw.get("busy") and int(raw.get("pending_fetch") or 0) == 0:
             break

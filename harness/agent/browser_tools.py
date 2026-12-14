@@ -83,6 +83,11 @@ def _record_ephemeral_outcome(memory: Any, decision: str, reason: str, step: int
     }
 
 
+def _form_still_open(refs: Any) -> bool:
+    """Biểu mẫu thanh toán vẫn còn ô để điền, tức là trang chưa sang bước nhập mã của chủ thẻ."""
+    return any(r.get("role") in ("textbox", "combobox") for r in refs)
+
+
 def _only_choices_left(refs: Any) -> bool:
     """Máy thu ngân chỉ còn từ 2 nút lựa chọn trong cùng một khung, không còn ô nào để điền hay sửa."""
     if any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs):
@@ -200,7 +205,10 @@ def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResu
             "detail": f"ref {ref} đã cũ/rời DOM (connected={st.get('connected')}, fp={st.get('fingerprint')!r} != {expected_fp!r})",
         }
 
-    el = ref_handle(page, ref)
+    try:
+        el = ref_handle(page, ref)
+    except Exception:  # noqa: BLE001 — trang vừa dựng lại hoặc đang điều hướng
+        el = None
     if el is None:
         return {
             "ok": False,
@@ -302,7 +310,7 @@ def verify_outcome(
     expected_receiver = _extract_verified_fact(
         memory,
         ("wallet_receiver", "deposit_receiver", "receiver"),
-        r"\bTK-[A-Z0-9-]+\b",
+        r"\bTK-[A-Z0-9._/-]+",
         form_values=form_values,
         form_keys=("receiver",),
     )
@@ -339,6 +347,10 @@ def verify_outcome(
 
     if category != "AMBIGUOUS_COMMIT" and (paid_matches or _only_choices_left(refs)):
         category = "AMBIGUOUS_COMMIT"
+    # Câu cảnh báo nhắc tới "OTP" hay "xác thực" vẫn có thể là lỗi gửi lệnh: chưa có ô mã mà form còn đó thì phải gửi lại.
+    if category == "AUTH_HANDOFF_REQUIRED" and _form_still_open(refs):
+        has_invalid = any(r.get("aria_invalid") for r in refs)
+        category = "FIXABLE_FORM_ERROR" if has_invalid else "TRANSIENT_NOT_ACCEPTED"
 
     if category == "AUTH_HANDOFF_REQUIRED":
         reason = "Banner yêu cầu xác thực OTP của chủ thẻ."
