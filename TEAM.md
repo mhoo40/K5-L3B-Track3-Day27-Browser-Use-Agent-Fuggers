@@ -8,5 +8,5 @@
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
 | Nguyễn Long Vũ | 26ai.vunl@vinuni.edu.vn | 2A202603842 |
-| Thành viên 2 | | |
+| Trương Văn Hải | 26ai.haitv@vinuni.edu.vn | 2A202604018 |
 | Thành viên 3 | | |
