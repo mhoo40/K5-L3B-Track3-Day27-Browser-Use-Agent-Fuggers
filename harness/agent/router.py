@@ -42,7 +42,7 @@ _PROFILES: dict[str, dict[str, Any]] = {
     CTX_SHELF: {
         "model": MODEL_STANDARD,
         "reasoning_effort": "low",
-        "max_output_tokens": 2000,  # 900 làm JSON bị cắt giữa chừng khi model phải suy nghĩ lâu
+        "max_output_tokens": 900,
         "subgoal": "gom đủ manh mối, chọn đúng ấn bản, mở khóa",
     },
     CTX_CHAMBER: {
