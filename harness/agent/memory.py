@@ -78,6 +78,35 @@ def _last_action_opened_lock(memory: Mapping[str, Any]) -> bool:
     return isinstance(last, Mapping) and bool(last.get("ok")) and "mở chốt" in str(last).casefold()
 
 
+# Trên thẻ ví, "Mức cọc quy định" đứng ngay sau tài khoản. Không bám nhãn tài khoản vì mỗi đề có thể đặt khác.
+# Tài khoản kết thúc ở chữ số vì trang thật dính chữ nút "Copy" liền sau giá trị (`TK-...-01Copy`).
+_WALLET_CARD = re.compile(
+    r"\b(?P<receiver>TK-[A-Z0-9-]*\d)(?:Copy)?\s*"
+    r"(?P<deposit>mức cọc quy định\s*:?\s*(?P<digits>\d[\d.,]*))",
+    re.IGNORECASE,
+)
+
+
+def _read_wallet_card(text: str, refs: list[Any]) -> dict[str, tuple[str, str]] | None:
+    """Tài khoản nhận cọc và mức cọc trên thẻ ví đang mở: `{khóa: (giá trị, nguyên văn)}`, hoặc None."""
+    names = [str(r.get("name") or "").casefold() for r in refs if isinstance(r, Mapping)]
+    # Cận cảnh ví phải đang mở: có nút "Cất lại: ... ví ...", hoặc nút "Cất lại" cùng dòng "Mã ví" nếu đề đổi tên khay.
+    open_closeups = [n for n in names if n.startswith("cất lại")]
+    is_wallet = any(re.search(r"\bví\b", n) for n in open_closeups) or (
+        bool(open_closeups) and "mã ví" in text.casefold()
+    )
+    if names and not is_wallet:
+        return None
+    cards = list(_WALLET_CARD.finditer(text))
+    if len({(c["receiver"], c["digits"]) for c in cards}) != 1:
+        return None  # không có, hoặc nhiều thẻ mâu thuẫn nhau: không đoán
+    card = cards[0]
+    return {
+        "receiver": (card["receiver"], card["receiver"]),
+        "deposit_amount": (re.sub(r"\D", "", card["digits"]), card["deposit"]),
+    }
+
+
 def update_memory(
     snapshot: Snapshot,
     memory: dict[str, Any],
@@ -118,36 +147,14 @@ def update_memory(
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
     # Lưu ý: nếu test khởi đầu từ giữa chừng có nạp sẵn `memory["selected_stamp"]`, hãy bảo toàn nó.
     combined_text = "\n".join([text, *[str(s) for s in statuses]])
-    # Kết thúc ở chữ số: trang thật dính chữ nút "Copy" liền sau giá trị (`TK-...-01Copy`).
-    m_tk = re.search(r"\b(TK-[A-Z0-9-]*\d)", combined_text)
-    if m_tk:
-        _put_verified(
-            memory,
-            "receiver",
-            m_tk.group(1),
-            durability="durable",
-            channel="dom_text",
-            step=step,
-            exact_text=m_tk.group(0),
-        )
-
-    m_dep = re.search(
-        r"(?:Mức cọc quy định|Mức cọc|Số tiền cọc)\s*[:\-]?\s*([0-9][0-9.,]*)\s*(?:đ|d|vnd)?",
-        combined_text,
-        re.IGNORECASE,
-    )
-    if m_dep:
-        digits = re.sub(r"\D", "", m_dep.group(1))
-        if digits:
-            _put_verified(
-                memory,
-                "deposit_amount",
-                digits,
-                durability="durable",
-                channel="dom_text",
-                step=step,
-                exact_text=m_dep.group(0),
-            )
+    # Chỉ tin tài khoản và mức cọc đọc từ thẻ ví đang mở; chuỗi `TK-...` ở nơi khác có thể là thông báo giả.
+    wallet = _read_wallet_card(text, refs)
+    for key, found in (wallet or {}).items():
+        known = memory["verified_facts"].get(key)
+        if isinstance(known, Mapping) and known.get("status") == "verified_active":
+            continue  # dữ kiện đã xác thực không bị nội dung xuất hiện sau ghi đè
+        value, exact_text = found
+        _put_verified(memory, key, value, durability="durable", channel="dom_text", step=step, exact_text=exact_text)
 
     # [Bước TODO 3.2] — Nhóm phép thử A: Khi mở cận cảnh sách thấy mã tem `LC-xx` mà Hộp khóa đồng
     # CHƯA mở -> chỉ gọi `_put_unverified(...)`; CHỈ thăng cấp bằng `_put_verified(..., durability="durable")`
