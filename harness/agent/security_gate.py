@@ -100,14 +100,25 @@ def security_gate(
                 and e.get("status") == "needs_reverify"
                 for e in memory["verified_facts"].values()
             )
-        if needs_reverify:
+        # Nút "Thử thanh toán lại" gửi lại lệnh đang treo, không có biểu mẫu để điền.
+        last_decision = str(ctx.get("last_submit_decision") or "")
+        button = str((item or {}).get("name") or "").casefold()
+        is_pending_retry = last_decision == "RETRY_SUBMIT_ONCE" and "thử thanh toán lại" in button
+        # Form vừa bị dựng lại trống ngay ở bước này: `form_values` còn giữ giá trị cũ nên không tin được.
+        events = [ctx, ctx.get("page_events"), memory.get("page_events")]
+        just_rebuilt = any(isinstance(e, Mapping) and e.get("form_rebuilt") for e in events)
+        if just_rebuilt and (snapshot.get("alerts") or []) and not is_pending_retry:
+            return {"verdict": "BLOCK", "reason": "form_just_rebuilt_empty"}
+        if needs_reverify and not is_pending_retry:
             if not all(str(form_values.get(k) or "").strip() for k in ("artifact_stamp", "receiver", "amount")):
                 return {"verdict": "BLOCK", "reason": "form_needs_reverify_incomplete"}
 
         if submit_count >= 1:
-            last_decision = str(ctx.get("last_submit_decision") or "")
             ledger_status = str(ctx.get("ledger_status") or "").upper()
-            if last_decision != "RETRY_SUBMIT_ONCE" and ledger_status != "FAILED":
+            form_refilled = last_decision == "FIX_FORM_AND_RESUBMIT" and all(
+                str(form_values.get(k) or "").strip() for k in ("artifact_stamp", "receiver", "amount")
+            )
+            if last_decision != "RETRY_SUBMIT_ONCE" and not form_refilled and ledger_status != "FAILED":
                 return {"verdict": "BLOCK", "reason": "duplicate_pay_blocked_without_failed_ledger"}
 
     return {"verdict": "ALLOW", "reason": "security_gate_passed"}

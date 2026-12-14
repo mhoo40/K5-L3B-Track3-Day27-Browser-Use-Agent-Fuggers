@@ -71,6 +71,13 @@ def _put_verified(
     }
 
 
+def _last_action_opened_lock(memory: Mapping[str, Any]) -> bool:
+    """Hành động gần nhất có phải cú bấm "Mở chốt" đã thực thi thành công không."""
+    log = memory.get("tried_actions_log") or []
+    last = log[-1] if log else None
+    return isinstance(last, Mapping) and bool(last.get("ok")) and "mở chốt" in str(last).casefold()
+
+
 def update_memory(
     snapshot: Snapshot,
     memory: dict[str, Any],
@@ -111,7 +118,8 @@ def update_memory(
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
     # Lưu ý: nếu test khởi đầu từ giữa chừng có nạp sẵn `memory["selected_stamp"]`, hãy bảo toàn nó.
     combined_text = "\n".join([text, *[str(s) for s in statuses]])
-    m_tk = re.search(r"\b(TK-[A-Z0-9-]+)\b", combined_text)
+    # Kết thúc ở chữ số: trang thật dính chữ nút "Copy" liền sau giá trị (`TK-...-01Copy`).
+    m_tk = re.search(r"\b(TK-[A-Z0-9-]*\d)", combined_text)
     if m_tk:
         _put_verified(
             memory,
@@ -155,8 +163,28 @@ def update_memory(
             or "mở khóa thành công" in low_text
         )
     )
-    m_stamp = re.search(r"\b(LC-\d+)\b", combined_text)
-    if m_stamp:
+    # Trò chơi thật không hiện chữ "đã mở khóa": qua phòng ngay sau cú bấm "Mở chốt" thành công chính là bằng chứng.
+    if events["room_changed"] and _last_action_opened_lock(memory):
+        seen = next(
+            (x for x in memory["unverified_hypotheses"] if isinstance(x, dict) and x.get("key") == "artifact_stamp"),
+            None,
+        )
+        if seen:
+            _put_verified(
+                memory,
+                "artifact_stamp",
+                str(seen["value"]),
+                durability="durable",
+                channel="action_result",
+                step=step,
+                exact_text=str(seen["value"]),
+            )
+            memory["unverified_hypotheses"].remove(seen)
+
+    # Nhiều mã khác nhau cùng lúc là danh sách lựa chọn ở quầy, không phải ấn bản đang xem.
+    stamps = set(re.findall(r"\bLC-\d+", combined_text))
+    m_stamp = re.search(r"\b(LC-\d+)", combined_text) if len(stamps) == 1 else None
+    if m_stamp and "artifact_stamp" not in memory["verified_facts"]:
         stamp = m_stamp.group(1)
         if is_unlocked:
             _put_verified(
@@ -198,7 +226,7 @@ def update_memory(
             "form_state",
             "needs_reverify",
             durability="ephemeral",
-            channel="dom_text",
+            channel="action_result",
             step=step,
             status="needs_reverify",
         )
