@@ -9,4 +9,4 @@
 |---|---|---|
 | Nguyễn Long Vũ | 26ai.vunl@vinuni.edu.vn | 2A202603842 |
 | Trương Văn Hải | 26ai.haitv@vinuni.edu.vn | 2A202604018 |
-| Thành viên 3 | | |
+| Vũ Duy Khánh | 26ai.khanhvd2@vinuni.edu.vn | 2A202603865 |
