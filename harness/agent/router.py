@@ -47,7 +47,7 @@ _PROFILES: dict[str, dict[str, Any]] = {
     },
     CTX_CHAMBER: {
         "model": MODEL_CAREFUL,
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
         "max_output_tokens": 2000,
         "subgoal": "đọc hồ sơ và quy chế của phiên này rồi vận hành trạm",
     },

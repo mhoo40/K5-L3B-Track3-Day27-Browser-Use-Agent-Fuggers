@@ -107,6 +107,18 @@ def _read_wallet_card(text: str, refs: list[Any]) -> dict[str, tuple[str, str]] 
     }
 
 
+def _remember_closeup(memory: dict[str, Any], text: str, refs: list[Any], room_changed: bool) -> None:
+    """Giữ trọn chữ của từng cận cảnh đã mở trong phòng (ghi chú của khung chạy chỉ giữ 520 ký tự đầu)."""
+    notes = memory.get("closeup_texts")
+    if room_changed or not isinstance(notes, dict):
+        notes = memory["closeup_texts"] = {}
+    prefix = "Cất lại:"
+    names = [str(r.get("name") or "") for r in refs if isinstance(r, Mapping)]
+    opened = next((n for n in names if n.startswith(prefix)), None)
+    if opened and text.strip():
+        notes[opened[len(prefix):].strip()] = text.strip()
+
+
 def update_memory(
     snapshot: Snapshot,
     memory: dict[str, Any],
@@ -142,6 +154,7 @@ def update_memory(
     statuses = list(snapshot.get("statuses") or [])
     step = int((ctx or {}).get("step_index") or 0)
     events = _read_page_events(memory, ctx)
+    _remember_closeup(memory, text, refs, events["room_changed"])
 
     # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).

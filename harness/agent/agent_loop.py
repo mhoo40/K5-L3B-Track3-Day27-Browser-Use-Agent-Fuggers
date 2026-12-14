@@ -13,6 +13,7 @@ from harness.runtime.types import Snapshot, StepContext
 
 VAULT_PLACEHOLDER = "{{VAULT_PASSWORD}}"
 REPEAT_LIMIT = 2
+CYCLE_WINDOW = 6  # 6 thao tác liền chỉ quanh quẩn 2 nút (mở ra, cất lại) là đi vòng
 
 _REF_ACTIONS = {"click_ref", "fill_ref", "select_ref", "check_ref"}
 _TYPE_BY_ROLE = {"textbox": "fill_ref", "combobox": "select_ref", "checkbox": "check_ref"}
@@ -61,8 +62,11 @@ def _match_option(value: str, options: list[Any]) -> str | None:
 
 
 def _is_repeating(action_type: str, target: Mapping[str, Any], ctx: Mapping[str, Any]) -> bool:
-    """Đúng thao tác này vừa được làm `REPEAT_LIMIT` lần liên tiếp."""
+    """Đúng thao tác này vừa được làm `REPEAT_LIMIT` lần liên tiếp, hoặc đang đi vòng giữa 2 thao tác."""
     log = (ctx.get("memory") or {}).get("tried_actions_log") or []
+    cycle = [e.get("fingerprint") for e in log[-CYCLE_WINDOW:]]
+    if len(cycle) == CYCLE_WINDOW and len(set(cycle)) == 2 and cycle[-2] == target.get("fingerprint") != cycle[-1]:
+        return "Bánh số" not in str(target.get("name") or "")
     recent = log[-REPEAT_LIMIT:]
     if len(recent) < REPEAT_LIMIT or str(target.get("name") or "").startswith("Bánh số"):
         return False
@@ -163,8 +167,8 @@ def _review(
 
     if _is_repeating(str(action["type"]), target, ctx):
         return None, (
-            f"Bạn đã làm thao tác này với «{target.get('name')}» {REPEAT_LIMIT} lần liên tiếp mà chưa tiến triển. "
-            "Hãy đọc lại lịch sử, cảnh báo và chọn thao tác khác."
+            f"Bạn đang lặp lại thao tác với «{target.get('name')}» mà chưa tiến triển. Nội dung các cận cảnh đã mở "
+            "nằm đủ trong <room_context>: hãy dùng luôn và chọn thao tác khác để đi tiếp."
         )
     return action, ""
 

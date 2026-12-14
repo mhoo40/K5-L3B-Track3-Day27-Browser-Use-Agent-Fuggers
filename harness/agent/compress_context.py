@@ -121,7 +121,7 @@ def compress_context(
     default_prompt: str,
 ) -> str:
     """Rút gọn `default_prompt`, giữ đủ ủy thác, dữ kiện, lịch sử phòng, cảnh báo và mọi nút bấm được."""
-    _ = (route, ctx)
+    _ = route
     prompt = default_prompt
     prompt = _rewrite_block(prompt, "delegation", _compact_json)
     prompt = _rewrite_block(prompt, "progress_log", _compact_progress)
@@ -130,6 +130,14 @@ def compress_context(
     prompt = _rewrite_block(prompt, "route_and_tools", _compact_route)
     alerts = " ".join(str(a) for a in (snapshot.get("alerts") or []))
     prompt = _rewrite_block(prompt, "current_snapshot", lambda body: _compact_snapshot(body, alerts))
+
+    # Ghi chú cận cảnh đã đóng bị khung chạy cắt ở 520 ký tự: thay bằng bản đủ, nếu không model phải mở lại mãi.
+    closeups = (ctx.get("memory") or {}).get("closeup_texts") or {}
+    open_text = str(snapshot.get("text") or "").strip()
+    for name, full_text in closeups.items():
+        if len(full_text) > _NOTE_CHARS and full_text != open_text:
+            short, full = (f"- [{name}]: {t}" for t in (full_text[:_NOTE_CHARS], full_text))
+            prompt = _rewrite_block(prompt, "room_context", lambda body, a=short, b=full: body.replace(a, b))
 
     # Cận cảnh đang mở nằm cả ở ghi chú lẫn visible_text: chỉ giữ visible_text.
     open_note = str(snapshot.get("text") or "").strip()[:_NOTE_CHARS]

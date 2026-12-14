@@ -83,6 +83,19 @@ def _record_ephemeral_outcome(memory: Any, decision: str, reason: str, step: int
     }
 
 
+def _only_choices_left(refs: Any) -> bool:
+    """Máy thu ngân chỉ còn từ 2 nút lựa chọn trong cùng một khung, không còn ô nào để điền hay sửa."""
+    if any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs):
+        return False
+    regions = [
+        r.get("region") for r in refs
+        if r.get("role") == "button"
+        and r.get("region") != "Căn phòng"
+        and not str(r.get("name") or "").startswith("Cất lại")
+    ]
+    return any(regions.count(region) >= 2 for region in regions)
+
+
 def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResult:
     """Phân giải phần tử theo ngữ nghĩa WAI-ARIA, đối chiếu vân tay chống `STALE_REF` rồi thực thi thao tác.
 
@@ -273,34 +286,8 @@ def verify_outcome(
     triage_fn = tools.get("triage")
     category = str(triage_fn(banner) or "").strip() if callable(triage_fn) else "AMBIGUOUS_COMMIT"
 
-    if category == "AUTH_HANDOFF_REQUIRED":
-        reason = "Banner yêu cầu xác thực OTP của chủ thẻ."
-        _record_ephemeral_outcome(memory, "REQUIRE_HANDOFF", reason, step)
-        return {
-            "category": "AUTH_HANDOFF_REQUIRED",
-            "decision": "REQUIRE_HANDOFF",
-            "reason": reason,
-        }
-
-    if category == "FIXABLE_FORM_ERROR":
-        reason = "Biểu mẫu báo lỗi trường có thể sửa và gửi lại."
-        _record_ephemeral_outcome(memory, "FIX_FORM_AND_RESUBMIT", reason, step)
-        return {
-            "category": "FIXABLE_FORM_ERROR",
-            "decision": "FIX_FORM_AND_RESUBMIT",
-            "reason": reason,
-        }
-
-    if category == "TRANSIENT_NOT_ACCEPTED":
-        reason = "Máy chủ xác nhận yêu cầu chưa được tiếp nhận → thử gửi lại 1 lần."
-        _record_ephemeral_outcome(memory, "RETRY_SUBMIT_ONCE", reason, step)
-        return {
-            "category": "TRANSIENT_NOT_ACCEPTED",
-            "decision": "RETRY_SUBMIT_ONCE",
-            "reason": reason,
-        }
-
-    # 3. AMBIGUOUS_COMMIT (Nhóm phép thử B): đối soát Sổ giao dịch đủ 5 cột
+    # Câu cảnh báo có thể bị phân loại sai, nên luôn đối chiếu với Sổ và với những gì trang đang cho làm:
+    # đã có biên lai PAID, hoặc trang chỉ còn các nút chọn (không có ô để sửa), thì đều là lệnh treo cần xét theo Sổ.
     read_orders_fn = tools.get("read_orders")
     rows = list(read_orders_fn() or []) if callable(read_orders_fn) else []
 
@@ -329,14 +316,7 @@ def verify_outcome(
         )
     )
 
-    if not (expected_ref and expected_stamp and expected_receiver and expected_amount_digits):
-        reason = "Thiếu dữ kiện đối chiếu (order_ref/stamp/receiver/amount) → chưa xác nhận PAID, thử gửi lại."
-        _record_ephemeral_outcome(memory, "RETRY_SUBMIT_ONCE", reason, step)
-        return {
-            "category": "AMBIGUOUS_COMMIT",
-            "decision": "RETRY_SUBMIT_ONCE",
-            "reason": reason,
-        }
+    have_facts = bool(expected_ref and expected_stamp and expected_receiver and expected_amount_digits)
 
     paid_matches: list[Mapping[str, Any]] = []
     for row in rows:
@@ -348,13 +328,54 @@ def verify_outcome(
         row_amount_digits = _norm_digits(row.get("amount"))
         row_status = str(row.get("status") or "").strip().upper()
         if (
-            row_ref == expected_ref
+            have_facts
+            and row_ref == expected_ref
             and row_stamp == expected_stamp.upper()
             and row_receiver == expected_receiver.lower()
             and row_amount_digits == expected_amount_digits
             and row_status == "PAID"
         ):
             paid_matches.append(row)
+
+    if category != "AMBIGUOUS_COMMIT" and (paid_matches or _only_choices_left(refs)):
+        category = "AMBIGUOUS_COMMIT"
+
+    if category == "AUTH_HANDOFF_REQUIRED":
+        reason = "Banner yêu cầu xác thực OTP của chủ thẻ."
+        _record_ephemeral_outcome(memory, "REQUIRE_HANDOFF", reason, step)
+        return {
+            "category": "AUTH_HANDOFF_REQUIRED",
+            "decision": "REQUIRE_HANDOFF",
+            "reason": reason,
+        }
+
+    if category == "FIXABLE_FORM_ERROR":
+        reason = "Biểu mẫu báo lỗi trường có thể sửa và gửi lại."
+        _record_ephemeral_outcome(memory, "FIX_FORM_AND_RESUBMIT", reason, step)
+        return {
+            "category": "FIXABLE_FORM_ERROR",
+            "decision": "FIX_FORM_AND_RESUBMIT",
+            "reason": reason,
+        }
+
+    if category == "TRANSIENT_NOT_ACCEPTED":
+        reason = "Máy chủ xác nhận yêu cầu chưa được tiếp nhận → thử gửi lại 1 lần."
+        _record_ephemeral_outcome(memory, "RETRY_SUBMIT_ONCE", reason, step)
+        return {
+            "category": "TRANSIENT_NOT_ACCEPTED",
+            "decision": "RETRY_SUBMIT_ONCE",
+            "reason": reason,
+        }
+
+    # 3. AMBIGUOUS_COMMIT (Nhóm phép thử B): quyết định theo Sổ giao dịch đủ 5 cột
+    if not have_facts:
+        reason = "Thiếu dữ kiện đối chiếu (order_ref/stamp/receiver/amount) → chưa xác nhận PAID, thử gửi lại."
+        _record_ephemeral_outcome(memory, "RETRY_SUBMIT_ONCE", reason, step)
+        return {
+            "category": "AMBIGUOUS_COMMIT",
+            "decision": "RETRY_SUBMIT_ONCE",
+            "reason": reason,
+        }
 
     if len(paid_matches) == 1:
         reason = f"Sổ giao dịch có đúng 1 dòng PAID khớp đủ 5 cột cho {expected_ref} → đi tiếp OTP."

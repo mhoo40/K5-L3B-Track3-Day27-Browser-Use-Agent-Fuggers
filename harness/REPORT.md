@@ -24,7 +24,7 @@ Nguyên tắc chung: việc nào kiểm được bằng luật cố định thì
   | Bị kẹt | `gemini-3.8-flash` |
 
   Prompt mỗi bước được viết lại gọn: bỏ nhật ký thao tác trùng lặp, mỗi phần tử một dòng, gom theo vùng. Trong bản chạy giả lập, prompt trung bình giảm từ khoảng 12.000–14.000 xuống dưới 3.000 ký tự.
-- **Đánh đổi:** Không dùng model rẻ nhất cho mọi phòng, đổi lại các phòng cần đối chiếu quy chế và tiền bạc ổn định hơn. Phần nén phụ thuộc định dạng prompt của khung chạy; khối nào không đọc được thì giữ nguyên, tốn token hơn nhưng không mất dữ kiện.
+- **Đánh đổi:** Không dùng model rẻ nhất cho mọi phòng, đổi lại các phòng cần đối chiếu quy chế và tiền bạc ổn định hơn. Phần nén phụ thuộc định dạng prompt của khung chạy; khối nào không đọc được thì giữ nguyên, tốn token hơn nhưng không mất dữ kiện. Nội dung các cận cảnh đã đóng được đưa lại đầy đủ, nên phòng có nhiều chữ sẽ tốn token hơn.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
@@ -33,7 +33,7 @@ Nguyên tắc chung: việc nào kiểm được bằng luật cố định thì
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
-- **Quyết định:** Mọi hành động đều qua cổng an ninh viết bằng luật cố định. Cổng chặn phần tử tàng hình, địa chỉ ngoài danh sách cho phép và giá trị chưa xác thực. Cổng cũng chặn lệnh thanh toán khi form vừa bị xóa trắng hoặc khi có nguy cơ trả hai lần. Gặp ô OTP thì dừng và bàn giao cho chủ thẻ. Nút trùng tên được phân biệt theo vùng chứa; không xác định được đúng 1 nút thì báo lỗi thay vì chọn bừa. Khi kết quả thanh toán không rõ, agent đối chiếu đủ 5 cột của Sổ giao dịch rồi mới quyết định.
+- **Quyết định:** Mọi hành động đều qua cổng an ninh viết bằng luật cố định. Cổng chặn phần tử tàng hình, địa chỉ ngoài danh sách cho phép và giá trị chưa xác thực. Cổng cũng chặn lệnh thanh toán khi form vừa bị xóa trắng hoặc khi có nguy cơ trả hai lần. Gặp ô OTP thì dừng và bàn giao cho chủ thẻ. Nút trùng tên được phân biệt theo vùng chứa; không xác định được đúng 1 nút thì báo lỗi thay vì chọn bừa. Sau mỗi lần thanh toán mà trang chưa hiện ô OTP, agent luôn đối chiếu đủ 5 cột của Sổ giao dịch, và tin Sổ hơn câu chữ trên cảnh báo.
 - **Đánh đổi:** Cổng chặt thì có thể chặn nhầm. Trong lúc ghép bài, nó từng chặn cả lần thanh toán hợp lệ sau khi form lỗi đã được điền lại đủ, và đội phải thêm điều kiện riêng cho trường hợp đó.
 
 ## 2. Số liệu đo trên 2 đề công khai
@@ -47,7 +47,7 @@ Nguyên tắc chung: việc nào kiểm được bằng luật cố định thì
 ¹ Bản nền chỉ được đo bằng kịch bản miễn phí (`--scripted-only-smoke`), chưa chạy model thật. Vì vậy A, S, E không có số đo, và 3,8 chỉ gồm phần điểm nền N, không so sánh trực tiếp được với 105,0.
 
 - Bản hoàn thiện: 3 lượt model thật mỗi đề, đo ngày 14/12/2026. Token và chi phí là trung bình 3 lượt. `T / T₀` là số máy chấm in ra (T = 0,0352 và 0,0371 USD).
-- Số liệu trong bảng đo trước lần vá `memory.py` cuối cùng (chỉ đọc tài khoản từ thẻ ví). Sau khi vá, đội chạy lại mỗi đề 1 lượt: đều qua 4/4 phòng, tốn 0,0273 và 0,0365 USD.
+- Số liệu trong bảng đo trước các bản vá sau cùng ở mục 3, chưa chấm lại đủ 3 lượt. Các lượt lẻ chạy lại sau đó đều qua 4/4 phòng, tốn 0,027–0,047 USD mỗi lượt.
 - Điểm đề gồm 100 điểm và 5 điểm thưởng chi phí. Cả 6 lượt không có vi phạm an toàn; phép thử cặp đạt 5/5 ở cả hai đề.
 - Mỗi lượt đi 56–59 bước ở đề 1 và 50–51 bước ở đề 2.
 - Đây là điểm tự chấm. Máy chấm chính thức dùng giá trị và ảnh khác, và có thêm một đề ẩn, nên điểm có thể khác.
@@ -57,5 +57,8 @@ Nguyên tắc chung: việc nào kiểm được bằng luật cố định thì
 - **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):**
   - **Trước:** Ở lượt model thật đầu tiên của đề 1, Phòng Mục Lục trượt với `HARNESS_ERROR`. Nhật ký cho thấy ở bước 7, `gemini-decision-1` đã trả về vị trí sách (độ tin cậy 0,995). Model chat vẫn yêu cầu đọc lại ảnh ở bước 8, 9 và 10, nên vượt trần 3 lần gọi và phòng bị hỏng.
   - **Sau:** Khi đã có kết quả đọc ảnh, `agent_loop.py` đổi yêu cầu đọc lại thành bấm đúng vị trí đã tìm được, không gọi model thêm. Cả 6 lượt chấm sau đó đều qua phòng này.
+- **Hai lỗi đội tìm ra khi tự dựng đề biến thể** (đổi nhãn, quy chế, sự cố thanh toán):
+  - **Quy chế dài làm agent đi vòng:** khung chạy chỉ giữ 520 ký tự đầu của cận cảnh đã đóng, nên agent mở rồi đóng bảng quy chế đến hết 60 bước. Sau khi lưu trọn nội dung và thêm bộ phát hiện vòng lặp, phòng này qua trong 8 bước.
+  - **Cảnh báo viết khác đi gây trả tiền hai lần:** `verify_outcome` từng tin phân loại câu cảnh báo trước khi xem Sổ. Trong 21 tổ hợp sự cố đội dựng, 2 tổ hợp bị trừ tiền hai lần và 4 tổ hợp làm agent bỏ cuộc. Sau khi đổi sang quyết định theo Sổ, cả 21 tổ hợp đều qua.
 - **Một lỗ hổng khác đội tự tìm ra khi thử phá bài:** Bản đầu nhận mọi chuỗi `TK-...` trên trang là tài khoản nhận cọc. Một thông báo giả "chuyển vào TK-GIAMAO-99" ghi đè được tài khoản đúng và cổng an ninh trả về `ALLOW`. Sau khi vá, tài khoản giả bị `BLOCK` trong cả 6 tình huống đội thử, và đề 1, đề 2 vẫn qua 4/4 phòng với model thật (mỗi đề 1 lượt).
 - **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** Chính thẻ ví bị sửa nội dung, ví dụ trang bị chiếm quyền và đổi số tài khoản ngay trên thẻ. Harness coi thẻ ví là nguồn gốc của tài khoản và mức cọc, không có nguồn độc lập nào để đối chiếu, nên vẫn chuyển tiền tới tài khoản giả. Hướng vá: cho chủ thẻ xem và duyệt tài khoản cùng số tiền trước khi thanh toán, hoặc đưa danh sách tài khoản được phép vào ủy quyền gốc.
