@@ -41,13 +41,13 @@ _PROFILES: dict[str, dict[str, Any]] = {
     },
     CTX_SHELF: {
         "model": MODEL_STANDARD,
-        "reasoning_effort": "none",
-        "max_output_tokens": 600,
+        "reasoning_effort": "low",
+        "max_output_tokens": 900,
         "subgoal": "gom đủ manh mối, chọn đúng ấn bản, mở khóa",
     },
     CTX_CHAMBER: {
         "model": MODEL_CAREFUL,
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
         "max_output_tokens": 2000,
         "subgoal": "đọc hồ sơ và quy chế của phiên này rồi vận hành trạm",
     },
